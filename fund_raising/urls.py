@@ -16,8 +16,9 @@ schema_view_api_v1 = get_schema_view(
         description="API Documentation for Fundraising Project",
     ),
     public=True,
-    permission_classes=(permissions.IsAuthenticated,) if not settings.DEBUG else (permissions.AllowAny,),
-
+    permission_classes=(permissions.IsAuthenticated,)
+    if not settings.DEBUG
+    else (permissions.AllowAny,),
 )
 
 if settings.DEBUG:
