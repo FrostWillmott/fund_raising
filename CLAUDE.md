@@ -49,9 +49,9 @@ The API layer (`api/v1/`) is thin: ViewSets + serializers. Creation lifecycles l
 
 **`collects/`**
 - `models.py` — `Collect` model; `goal_amount` ≥ 0.01; image validated for extension and 2 MB size limit
-- `services.py` — `create_collect()` owns the creation transaction and post-commit side effects (author email, cache invalidation)
-- `signals.py` — `pre_save` triggers `process_cover_image` (resize to 1200×800, JPEG optimisation) on cover change
-- `tasks.py` — Celery tasks: email to collect author on creation, periodic deactivation of expired collects
+- `validators.py` — `validate_file_size`: 2 MB limit; raises Django `ValidationError` (caught by DRF serializers, Django forms, and admin)
+- `services.py` — `create_collect()` owns the creation transaction and post-commit side effects (cover processing, author email, cache invalidation)
+- `tasks.py` — Celery tasks: email to collect author on creation, async cover image processing (resize to 1200×800, JPEG optimisation), periodic deactivation of expired collects
 - `utils.py` — image processing implementation
 
 **`payments/`**
@@ -60,6 +60,8 @@ The API layer (`api/v1/`) is thin: ViewSets + serializers. Creation lifecycles l
 - `tasks.py` — Celery task: email to payer on donation
 
 **`fund_raising/cache.py`** — `invalidate_cache(*patterns)`: uses django-redis `delete_pattern` when available, falls back to `cache.clear()` (LocMem in tests).
+
+**`fund_raising/utils.py`** — `safe_enqueue_task(task_delay, log_label, *args, **kwargs)`: wraps `task.delay()` so a broker outage after commit logs instead of raising a 500.
 
 **`api/v1/collects/`** — `CollectViewSet`:
 - `CollectListSerializer` for `list` (no payments feed), `CollectDetailSerializer` for other actions (10 most recent payments via a bounded query)
