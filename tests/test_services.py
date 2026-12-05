@@ -26,6 +26,29 @@ class TestCreatePaymentService:
         assert payment.status == Payment.Status.COMPLETED
         assert collect.collected_amount == Decimal("150.00")
 
+    def test_creates_payment_from_collect_id(self, user, collect_factory):
+        collect = collect_factory(collected_amount=Decimal("0.00"))
+
+        payment = create_payment(
+            payer=user,
+            collect_id=collect.pk,
+            amount=Decimal("25.00"),
+            transaction_id="svc_tx_collect_id",
+        )
+
+        collect.refresh_from_db()
+        assert payment.collect_id == collect.pk
+        assert collect.collected_amount == Decimal("25.00")
+
+    def test_creates_payment_without_collect(self, user):
+        payment = create_payment(
+            payer=user,
+            amount=Decimal("25.00"),
+            transaction_id="svc_tx_no_collect",
+        )
+
+        assert payment.collect_id is None
+
     def test_duplicate_transaction_id_raises_validation_error(
         self, user, collect_factory
     ):
