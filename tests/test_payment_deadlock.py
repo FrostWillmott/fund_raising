@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from decimal import Decimal
 from threading import Barrier, BrokenBarrierError
 
@@ -22,10 +23,8 @@ def test_concurrent_payments_for_one_collect_do_not_deadlock(
 
     def synchronized_create(*args, **kwargs):
         payment = original_create(*args, **kwargs)
-        try:
+        with suppress(BrokenBarrierError):
             inserted_payments.wait()
-        except BrokenBarrierError:
-            pass
         return payment
 
     def pay(number):
@@ -51,10 +50,13 @@ def test_concurrent_payments_for_one_collect_do_not_deadlock(
 
     collect.refresh_from_db()
     assert connection_ids[0] != connection_ids[1]
-    assert Payment.objects.filter(
-        transaction_id__in=(
-            "concurrent_deadlock_0",
-            "concurrent_deadlock_1",
-        )
-    ).count() == 2
+    assert (
+        Payment.objects.filter(
+            transaction_id__in=(
+                "concurrent_deadlock_0",
+                "concurrent_deadlock_1",
+            )
+        ).count()
+        == 2
+    )
     assert collect.collected_amount == Decimal("225.00")
