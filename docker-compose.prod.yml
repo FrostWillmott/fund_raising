@@ -1,14 +1,22 @@
 services:
   web:
+    build:
+      target: runtime
     command: gunicorn fund_raising.wsgi:application --bind 0.0.0.0:8000 --workers 3
-    volumes: []
+    volumes: !reset []
     environment:
       DJANGO_ENV: production
 
   worker:
+    build:
+      target: runtime
     environment:
       DJANGO_ENV: production
+    volumes: !reset []
 
   beat:
+    build:
+      target: runtime
     environment:
       DJANGO_ENV: production
+    volumes: !reset []

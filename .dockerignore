@@ -21,3 +21,4 @@ node_modules
 *.pyd
 .Python
 *.so
+celerybeat-schedule*

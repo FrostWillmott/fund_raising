@@ -1,6 +1,8 @@
 services:
   web:
-    build: .
+    build:
+      context: .
+      target: development
     command: >
       bash -c "python manage.py migrate &&
                python manage.py runserver 0.0.0.0:8000"
@@ -18,7 +20,9 @@ services:
             condition: service_started
 
   worker:
-    build: .
+    build:
+      context: .
+      target: development
     command: celery -A fund_raising worker --loglevel=info
     volumes:
       - .:/app
@@ -30,7 +34,9 @@ services:
       - redis
 
   beat:
-    build: .
+    build:
+      context: .
+      target: development
     command: celery -A fund_raising beat --loglevel=info
     volumes:
       - .:/app
@@ -49,10 +55,15 @@ services:
     ports:
       - "127.0.0.1:3306:3306"
     healthcheck:
-      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
+      test:
+        [
+          "CMD-SHELL",
+          'mysql --protocol=TCP --host=127.0.0.1 --user="$$MYSQL_USER" --password="$$MYSQL_PASSWORD" "$$MYSQL_DATABASE" --execute="SELECT 1" >/dev/null 2>&1',
+        ]
       interval: 5s
       timeout: 5s
-      retries: 10
+      retries: 60
+      start_period: 120s
 
   redis:
     image: redis:7-alpine
