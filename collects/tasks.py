@@ -2,6 +2,7 @@ import smtplib
 
 from celery import shared_task
 from django.core.mail import send_mail
+from django.db import transaction
 
 
 @shared_task(
@@ -40,23 +41,23 @@ def process_cover_image_task(collect_id: int) -> None:
     # Lock the row so a concurrent cover upload during processing doesn't get
     # overwritten by the processed version of the old image.
     try:
-        collect = Collect.objects.select_for_update().get(pk=collect_id)
+        with transaction.atomic():
+            collect = Collect.objects.select_for_update().get(pk=collect_id)
+            if not collect.cover:
+                return
+
+            try:
+                process_cover_image(collect)
+            except UnidentifiedImageError:
+                # Corrupt file — retrying won't help.
+                return
+
+            collect.save(update_fields=["cover", "updated_at"])
+            # The cover URL changed (new filename/format); cached collect
+            # pages still hold the old URL and must be invalidated on commit.
+            transaction.on_commit(lambda: invalidate_cache("collects"))
     except Collect.DoesNotExist:
         return
-
-    if not collect.cover:
-        return
-
-    try:
-        process_cover_image(collect)
-    except UnidentifiedImageError:
-        # Corrupt file — retrying won't help.
-        return
-
-    collect.save(update_fields=["cover", "updated_at"])
-    # The cover URL changed (new filename/format); cached collect pages
-    # still hold the old URL and must be invalidated again.
-    invalidate_cache("collects")
 
 
 @shared_task

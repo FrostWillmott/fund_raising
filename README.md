@@ -76,15 +76,81 @@ docker compose up --build
 
 ## Production deployment
 
-Use the production override to run Django via Gunicorn and force production settings:
+The production Compose stack is intended for one Docker host. It runs migrations
+and collects static files before starting Gunicorn, Celery, or Nginx. MySQL and
+Redis are not published on host ports; only the internal Nginx listener is
+bound to loopback. Terminate public HTTPS at a trusted host-level reverse proxy
+or load balancer and forward `Host`, `X-Real-IP`, `X-Forwarded-For`, and
+`X-Forwarded-Proto: https` to this listener. The proxy must overwrite the
+forwarded-protocol header, not trust a client-supplied value.
+
+Prepare the environment file and replace every example value. Keep it out of
+version control and restrict its permissions; generate a new Django secret,
+for example with `openssl rand -base64 48`:
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+cp .env.production.example .env
+chmod 600 .env
 ```
 
-Required production env vars:
-- `SECRET_KEY`
-- `ALLOWED_HOSTS`
-- `CORS_ALLOWED_ORIGINS` (comma-separated origins)
+Set `ALLOWED_HOSTS` to the public hostname, `CSRF_TRUSTED_ORIGINS` to its full
+HTTPS origin(s), and `CORS_ALLOWED_ORIGINS` only to the frontend origins that
+need cross-origin API access. Configure a real SMTP server and credentials.
+The example uses SMTP STARTTLS on port 587. For implicit TLS, set
+`EMAIL_USE_TLS=false`, `EMAIL_USE_SSL=true`, and use the provider's SSL port
+(usually 465); the two TLS modes cannot be enabled together. Do not expose port
+8080 publicly.
+
+Validate the merged config and start the stack:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs --tail=100 init web nginx worker beat
+curl -fsS http://127.0.0.1:${PRODUCTION_HTTP_PORT:-8080}/healthz
+```
+
+Check `init` completed successfully before relying on the application. It runs
+`migrate --noinput` and `collectstatic --noinput`; if either command fails,
+dependent services do not start. Static assets and uploaded media are stored in
+named volumes and shared read-only with Nginx for serving. MySQL, Redis, media,
+and static volumes survive container recreation, but Docker volumes are not
+backups: arrange encrypted, off-host database and media backups and test
+restores. Take a backup before schema-changing releases. This stack runs one
+Celery beat instance and stores uploads locally; use shared object storage and a
+distributed deployment design before scaling across hosts.
+
+After HTTPS is working, review Django's deployment checks and enable HSTS only
+after confirming all relevant subdomains support HTTPS:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec web python manage.py check --deploy
+```
+
+Example host-level Nginx TLS proxy location (configure certificates and the
+`server_name` in the host's TLS server block):
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+If the host proxy is behind a CDN or another proxy, configure its trusted
+client ranges before deriving client IP headers. The Compose stack does not
+provision DNS, TLS certificates, SMTP credentials, host firewall rules,
+monitoring, or backups.
+
+To deploy a release, first back up the database and media, then rebuild and
+start the updated stack with the commands above. For releases with
+non-backward-compatible migrations, schedule maintenance and stop old
+application containers before migrating.
+
+The production override can be inspected without starting containers:
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config
+```
 
 ## API
 

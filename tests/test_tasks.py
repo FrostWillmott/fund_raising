@@ -3,9 +3,11 @@ from io import BytesIO
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.utils import timezone
 from PIL import Image
 
+from collects.models import Collect
 from collects.tasks import (
     deactivate_expired_collects,
     process_cover_image_task,
@@ -73,6 +75,42 @@ class TestDeactivateExpiredCollects:
 
 @pytest.mark.django_db
 class TestProcessCoverImageTask:
+    @pytest.mark.django_db(transaction=True)
+    def test_processes_cover_inside_a_database_transaction(
+        self, collect_factory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        collect = collect_factory(cover=_make_cover(100, 100))
+        assert not connection.in_atomic_block
+
+        def assert_transaction_is_open(collect_to_process: Collect) -> None:
+            assert connection.in_atomic_block
+            assert collect_to_process.pk == collect.pk
+
+        monkeypatch.setattr(
+            "collects.utils.process_cover_image", assert_transaction_is_open
+        )
+
+        process_cover_image_task(collect.pk)
+
+    @pytest.mark.django_db(transaction=True)
+    def test_invalidates_cache_after_cover_transaction_commits(
+        self, collect_factory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        collect = collect_factory(cover=_make_cover(100, 100))
+        invalidated_patterns: list[str] = []
+
+        def record_invalidation(pattern: str) -> None:
+            assert not connection.in_atomic_block
+            invalidated_patterns.append(pattern)
+
+        monkeypatch.setattr(
+            "fund_raising.cache.invalidate_cache", record_invalidation
+        )
+
+        process_cover_image_task(collect.pk)
+
+        assert invalidated_patterns == ["collects"]
+
     def test_resizes_oversized_image(self, collect_factory):
         collect = collect_factory(cover=_make_cover(2000, 1500, fmt="JPEG"))
 
