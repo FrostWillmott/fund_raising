@@ -66,6 +66,13 @@ class CollectListSerializer(serializers.ModelSerializer):
             return request.build_absolute_uri(obj.cover.url)
         return None
 
+    def update(self, instance: Collect, validated_data: dict) -> Collect:
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save(update_fields=(*validated_data, "updated_at"))
+        instance.refresh_from_db(fields=("collected_amount",))
+        return instance
+
     def validate(self, data: dict) -> dict:
         end_date = data.get("end_date")
         if end_date:
