@@ -65,6 +65,9 @@ jobs:
       - name: Pre-commit
         run: poetry run pre-commit run --all-files --show-diff-on-failure
 
+      - name: Validate Docker Compose configuration
+        run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.prod.yml config --no-env-resolution --quiet
+
       - name: Pytest
         env:
           SECRET_KEY: ci-test-secret
