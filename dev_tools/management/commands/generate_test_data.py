@@ -6,8 +6,8 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import make_password
-from django.core.management.base import BaseCommand
-from django.db import models
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection, models
 from django.utils import timezone
 from faker import Faker
 
@@ -71,11 +71,19 @@ class Command(BaseCommand):
                     )
                 )
 
-            created_users = User.objects.bulk_create(
-                users_to_create, batch_size=500
-            )
-
-            all_users = existing_users + created_users
+            created_usernames = [user.username for user in users_to_create]
+            User.objects.bulk_create(users_to_create, batch_size=500)
+            created_users = {
+                user.username: user
+                for user in User.objects.filter(username__in=created_usernames)
+            }
+            if len(created_users) != len(created_usernames):
+                raise CommandError(
+                    "Could not reload generated users by username."
+                )
+            all_users = existing_users + [
+                created_users[username] for username in created_usernames
+            ]
         else:
             all_users = existing_users[:num_users]
 
@@ -140,6 +148,11 @@ class Command(BaseCommand):
         }
 
         if num_existing_collects < num_collects:
+            if not all_users:
+                raise CommandError(
+                    "Cannot create collects without persisted users."
+                )
+
             collects_to_create = []
             for _ in range(num_existing_collects + 1, num_collects + 1):
                 user = random.choice(all_users)
@@ -232,14 +245,28 @@ class Command(BaseCommand):
                     )
                 )
 
-            created_collects = Collect.objects.bulk_create(
-                collects_to_create, batch_size=500
-            )
+            if connection.features.can_return_rows_from_bulk_insert:
+                created_collects = Collect.objects.bulk_create(
+                    collects_to_create, batch_size=500
+                )
+                if any(collect.pk is None for collect in created_collects):
+                    raise CommandError(
+                        "Database did not return primary keys for created collects."
+                    )
+            else:
+                created_collects = collects_to_create
+                for collect in created_collects:
+                    collect.save(force_insert=True)
             all_collects = existing_collects + created_collects
         else:
             all_collects = existing_collects[:num_collects]
 
         self.stdout.write(f"Creating {num_payments} payments...")
+        if num_payments and (not all_users or not all_collects):
+            raise CommandError(
+                "Cannot create payments without persisted users and collects."
+            )
+
         payment_statuses = list(Payment.Status.values)
 
         payments_created = 0
@@ -332,9 +359,20 @@ class Command(BaseCommand):
                 )
                 payments_to_create.append(payment)
 
+            if not payments_to_create:
+                raise CommandError(
+                    "Cannot create payments because selected users or collects "
+                    "do not have persisted primary keys."
+                )
+
             # Temporarily disable auto_now_add so the carefully
             # generated historical payment_date values survive bulk_create.
             payment_date_field = Payment._meta.get_field("payment_date")
+            if not isinstance(payment_date_field, models.DateTimeField):
+                raise TypeError(
+                    "Payment.payment_date must be a DateTimeField."
+                )
+
             original_auto_now_add = payment_date_field.auto_now_add
             payment_date_field.auto_now_add = False
             try:
