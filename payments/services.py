@@ -21,6 +21,13 @@ def create_payment(*, payer: User, **validated_data: Any) -> Payment:
     counter itself.
     """
     with transaction.atomic():
+        collect_id = validated_data.get("collect_id")
+        if collect_id is None:
+            collect = validated_data.get("collect")
+            collect_id = collect.pk if collect else None
+        if collect_id is not None:
+            Collect.objects.select_for_update().filter(pk=collect_id).first()
+
         try:
             # Savepoint: an IntegrityError from a concurrent duplicate
             # transaction_id must not poison the outer transaction.

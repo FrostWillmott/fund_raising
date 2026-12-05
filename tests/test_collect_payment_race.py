@@ -46,7 +46,9 @@ def _payment_before_save(user, transaction_id="race_tx"):
 def test_payment_between_collect_read_and_update_is_preserved(
     auth_client, user, collect_factory, method
 ):
-    collect = collect_factory(created_by=user, collected_amount=Decimal("25.00"))
+    collect = collect_factory(
+        created_by=user, collected_amount=Decimal("25.00")
+    )
     data = {"title": "Updated title"}
     if method == "put":
         data.update(
@@ -79,7 +81,9 @@ def test_payment_between_collect_read_and_update_is_preserved(
 def test_empty_patch_keeps_payment_and_returns_current_amount(
     auth_client, user, collect_factory
 ):
-    collect = collect_factory(created_by=user, collected_amount=Decimal("25.00"))
+    collect = collect_factory(
+        created_by=user, collected_amount=Decimal("25.00")
+    )
 
     with patch.object(
         CollectViewSet, "perform_update", _payment_before_save(user)
@@ -99,16 +103,20 @@ def test_empty_patch_keeps_payment_and_returns_current_amount(
 def test_cover_patch_keeps_payment_amount(
     auth_client, user, collect_factory, tmp_path
 ):
-    collect = collect_factory(created_by=user, collected_amount=Decimal("25.00"))
+    collect = collect_factory(
+        created_by=user, collected_amount=Decimal("25.00")
+    )
 
-    with override_settings(MEDIA_ROOT=tmp_path):
-        with patch.object(
+    with (
+        override_settings(MEDIA_ROOT=tmp_path),
+        patch.object(
             CollectViewSet, "perform_update", _payment_before_save(user)
-        ):
-            response = auth_client.patch(
-                reverse("v1:collect-detail", kwargs={"id": collect.id}),
-                {"cover": _cover_file()},
-            )
+        ),
+    ):
+        response = auth_client.patch(
+            reverse("v1:collect-detail", kwargs={"id": collect.id}),
+            {"cover": _cover_file()},
+        )
 
     collect.refresh_from_db()
     assert response.status_code == status.HTTP_200_OK
@@ -119,7 +127,9 @@ def test_cover_patch_keeps_payment_amount(
 
 @pytest.mark.django_db
 def test_admin_update_does_not_overwrite_payment_amount(user, collect_factory):
-    collect = collect_factory(created_by=user, collected_amount=Decimal("25.00"))
+    collect = collect_factory(
+        created_by=user, collected_amount=Decimal("25.00")
+    )
     stale_collect = Collect.objects.get(pk=collect.pk)
     create_payment(
         payer=user,
